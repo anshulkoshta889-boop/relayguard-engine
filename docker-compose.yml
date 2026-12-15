@@ -1,0 +1,24 @@
+services:
+  relayguard:
+    build: .
+    image: relayguard-engine:latest
+    container_name: relayguard-engine
+    # Published on host loopback only: the control endpoints are unauthenticated.
+    # To expose on your LAN deliberately, change this to "8000:8000" and put an
+    # authenticating reverse proxy in front of it.
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./relayguard_data:/app/relayguard_data
+    # Optional keys (GEMINI_API_KEY, OPENROUTER_API_KEY, TELEGRAM_BOT_TOKEN,
+    # TELEGRAM_CHAT_ID, ...). The stack starts fine without a .env file.
+    env_file:
+      - path: .env
+        required: false
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4).status == 200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3

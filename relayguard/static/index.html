@@ -1,0 +1,910 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>RelayGuard Mission Control</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+  if (window.tailwind) {
+    tailwind.config = {
+      darkMode: 'class',
+      theme: { extend: { fontFamily: { mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Consolas', 'monospace'] } } }
+    };
+  }
+</script>
+<style>
+  html, body { background: #020617; color: #e2e8f0; }
+  body { font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  .tabular { font-variant-numeric: tabular-nums; }
+  .reply-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+</style>
+</head>
+<body class="min-h-screen bg-slate-950 text-slate-200 antialiased">
+
+<header class="sticky top-0 z-30 border-b border-slate-800 bg-slate-950/90 backdrop-blur">
+  <div class="mx-auto flex max-w-screen-2xl flex-wrap items-center justify-between gap-3 px-4 py-3">
+    <div class="flex items-center gap-3">
+      <div class="flex h-9 w-9 items-center justify-center rounded-md bg-emerald-500/15 font-mono text-sm font-bold text-emerald-400 ring-1 ring-emerald-500/40">RG</div>
+      <div>
+        <h1 class="text-base font-semibold tracking-tight text-slate-100">RelayGuard <span class="text-slate-500">/</span> Mission Control</h1>
+        <p class="text-xs text-slate-500">Signal-to-Meeting &amp; Outbound Infrastructure Engine</p>
+      </div>
+    </div>
+    <div class="flex items-center gap-3 text-xs">
+      <span id="health-chip" class="rounded border border-slate-700 bg-slate-900 px-2 py-1 font-mono text-slate-400">engine: &hellip;</span>
+      <span id="uptime-chip" class="hidden rounded border border-slate-700 bg-slate-900 px-2 py-1 font-mono text-slate-400 sm:inline">uptime &mdash;</span>
+      <span id="live-pill" class="inline-flex items-center gap-2 rounded-full border border-amber-500/40 bg-amber-500/10 px-3 py-1 font-semibold tracking-wide text-amber-300" role="status" aria-live="polite">
+        <span id="live-dot" class="h-2 w-2 animate-pulse rounded-full bg-amber-400"></span>
+        <span id="live-text">RECONNECTING</span>
+      </span>
+    </div>
+  </div>
+</header>
+
+<main class="mx-auto max-w-screen-2xl space-y-4 px-4 py-4">
+
+  <!-- KPI cards -->
+  <section class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Key indicators">
+    <div class="rounded-lg border border-slate-800 bg-slate-900/70 p-4">
+      <div class="text-xs font-medium uppercase tracking-wider text-slate-500">Healthy Sending Pool</div>
+      <div class="mt-2 flex items-baseline gap-2">
+        <span id="kpi-pool-value" class="tabular text-3xl font-semibold text-slate-100">&mdash;</span>
+        <span class="text-xs text-slate-500">healthy / total inboxes</span>
+      </div>
+      <div class="mt-3 h-1.5 overflow-hidden rounded bg-slate-800"><div id="kpi-pool-bar" class="h-full w-0 rounded bg-emerald-500 transition-all"></div></div>
+      <div id="kpi-pool-sub" class="tabular mt-2 text-xs text-slate-400">daily sends vs warmup cap: &mdash;</div>
+    </div>
+    <div class="rounded-lg border border-slate-800 bg-slate-900/70 p-4">
+      <div class="text-xs font-medium uppercase tracking-wider text-slate-500">Waterfall Verification Hit Rate</div>
+      <div class="mt-2 flex items-baseline gap-2">
+        <span id="kpi-wf-value" class="tabular text-3xl font-semibold text-slate-100">&mdash;</span>
+      </div>
+      <div class="mt-3 h-1.5 overflow-hidden rounded bg-slate-800"><div id="kpi-wf-bar" class="h-full w-0 rounded bg-sky-500 transition-all"></div></div>
+      <div id="kpi-wf-sub" class="mt-2 truncate text-xs text-slate-400">waiting for enrichment stats</div>
+    </div>
+    <div id="kpi-fw-card" class="rounded-lg border border-slate-800 bg-slate-900/70 p-4">
+      <div class="text-xs font-medium uppercase tracking-wider text-slate-500">Deliverability Firewall</div>
+      <div class="mt-2"><span id="kpi-fw-value" class="text-3xl font-semibold text-slate-100">&mdash;</span></div>
+      <div id="kpi-fw-sub" class="mt-3 text-xs text-slate-400">waiting for guardrail status</div>
+    </div>
+    <div class="rounded-lg border border-slate-800 bg-slate-900/70 p-4">
+      <div class="text-xs font-medium uppercase tracking-wider text-slate-500">Reply Co-Pilot &amp; AI Council</div>
+      <div class="mt-2 flex items-baseline gap-2">
+        <span id="kpi-ai-value" class="tabular text-3xl font-semibold text-slate-100">&mdash;</span>
+        <span class="text-xs text-slate-500">pending approvals</span>
+      </div>
+      <div id="kpi-ai-sub" class="mt-3 text-xs text-slate-400">council regime: &mdash;</div>
+    </div>
+  </section>
+
+  <!-- Demo / chaos bar -->
+  <section class="rounded-lg border border-slate-800 bg-slate-900/70 p-4" aria-label="GTM and chaos demo bar">
+    <div class="mb-3 flex items-center justify-between">
+      <h2 class="text-sm font-semibold text-slate-200">GTM &amp; Chaos Demo Bar</h2>
+      <span class="text-xs text-slate-500">one-click scenarios against the live engine</span>
+    </div>
+    <div class="flex flex-wrap gap-2">
+      <button id="btn-inject-spam" data-action="inject-spam" title="Expected: blocked in red as DNC_DOMAIN_BLOCKED or ROLE_TRAP_BLOCKED" class="rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs font-medium text-red-300 hover:bg-red-500/20">Inject Spam-Trap / DNC Lead (info@competitor.io)</button>
+      <button id="btn-inject-funding" data-action="inject-funding" class="rounded-md border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs font-medium text-emerald-300 hover:bg-emerald-500/20">Inject High-Intent Funding Lead</button>
+      <button id="btn-reply-hot" data-action="reply-hot" class="rounded-md border border-sky-500/40 bg-sky-500/10 px-3 py-2 text-xs font-medium text-sky-300 hover:bg-sky-500/20">Simulate Hot Prospect Reply</button>
+      <button id="btn-break-dmarc" data-action="break-dmarc" class="rounded-md border border-orange-500/40 bg-orange-500/10 px-3 py-2 text-xs font-medium text-orange-300 hover:bg-orange-500/20">Break DMARC on Inbox #1</button>
+      <button id="btn-council-run" data-action="council-run" class="rounded-md border border-violet-500/40 bg-violet-500/10 px-3 py-2 text-xs font-medium text-violet-300 hover:bg-violet-500/20">Run AI Council Angle Audit</button>
+      <button id="btn-pause" data-action="toggle-pause" class="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs font-medium text-amber-300 hover:bg-amber-500/20">Global Pause</button>
+    </div>
+    <div id="last-result" class="mt-3 rounded border border-slate-800 bg-slate-950/60 px-3 py-2 font-mono text-xs text-slate-500">No action yet. Use the buttons above to drive the engine.</div>
+  </section>
+
+  <!-- Panels -->
+  <section class="grid grid-cols-1 gap-4 xl:grid-cols-3">
+    <div class="rounded-lg border border-slate-800 bg-slate-900/70 xl:col-span-2">
+      <div class="flex items-center justify-between border-b border-slate-800 px-4 py-3">
+        <h2 class="text-sm font-semibold">Multi-Domain Inbox Rotation Pool</h2>
+        <span id="inbox-count" class="text-xs text-slate-500">&mdash;</span>
+      </div>
+      <div id="inbox-grid" class="grid grid-cols-1 gap-3 p-4 md:grid-cols-2">
+        <div class="text-xs text-slate-500">Waiting for inbox telemetry&hellip;</div>
+      </div>
+    </div>
+
+    <div class="rounded-lg border border-slate-800 bg-slate-900/70">
+      <div class="flex items-center justify-between border-b border-slate-800 px-4 py-3">
+        <h2 class="text-sm font-semibold">Human-in-the-Loop Reply Co-Pilot</h2>
+        <span id="reply-count" class="text-xs text-slate-500">&mdash;</span>
+      </div>
+      <div id="reply-list" class="max-h-[34rem] space-y-3 overflow-y-auto p-4">
+        <div class="text-xs text-slate-500">No replies awaiting approval.</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="grid grid-cols-1 gap-4 xl:grid-cols-3">
+    <div class="space-y-4">
+      <div class="rounded-lg border border-slate-800 bg-slate-900/70">
+        <div class="border-b border-slate-800 px-4 py-3"><h2 class="text-sm font-semibold">Worker Health</h2></div>
+        <div id="worker-list" class="divide-y divide-slate-800/80">
+          <div class="p-4 text-xs text-slate-500">Waiting for worker heartbeats&hellip;</div>
+        </div>
+      </div>
+      <div class="rounded-lg border border-slate-800 bg-slate-900/70">
+        <div class="flex items-center justify-between border-b border-slate-800 px-4 py-3">
+          <h2 class="text-sm font-semibold">AI Council Angle Weights</h2>
+          <span class="text-xs text-slate-500">0.25x &ndash; 1.25x</span>
+        </div>
+        <div id="council-list" class="space-y-3 p-4">
+          <div class="text-xs text-slate-500">No angle weights yet. Run the council audit.</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="rounded-lg border border-slate-800 bg-slate-900/70 xl:col-span-2">
+      <div class="flex items-center justify-between border-b border-slate-800 px-4 py-3">
+        <h2 class="text-sm font-semibold">Real-Time Compliance Firewall Audit Ledger</h2>
+        <span class="text-xs text-slate-500">latest 20 decisions</span>
+      </div>
+      <div class="max-h-[40rem] overflow-auto">
+        <table class="w-full text-left text-xs">
+          <thead class="sticky top-0 bg-slate-900 text-slate-500">
+            <tr>
+              <th class="px-4 py-2 font-medium">Time</th>
+              <th class="px-4 py-2 font-medium">Decision</th>
+              <th class="px-4 py-2 font-medium">Target</th>
+              <th class="px-4 py-2 font-medium">Inbox</th>
+              <th class="px-4 py-2 font-medium">Detail</th>
+            </tr>
+          </thead>
+          <tbody id="audit-body" class="divide-y divide-slate-800/80 font-mono">
+            <tr><td colspan="5" class="px-4 py-4 text-slate-500">Waiting for audit entries&hellip;</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <footer class="pb-6 pt-2 text-center text-xs text-slate-600">
+    Synthetic data only. Control endpoints are unauthenticated: keep this server bound to localhost.
+  </footer>
+</main>
+
+<div id="toasts" class="pointer-events-none fixed bottom-4 right-4 z-50 flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2"></div>
+
+<script>
+(() => {
+  'use strict';
+
+  /* ------------------------------------------------------------------ *
+   * Field map. The dashboard reads engine JSON defensively: each entry
+   * lists candidate keys in priority order. Adjust here if your models
+   * name a field differently.
+   * ------------------------------------------------------------------ */
+  const F = {
+    inbox: {
+      id: ['inbox_id', 'id', 'email', 'address'],
+      status: ['status', 'state'],
+      sent: ['sent_today', 'sends_today', 'daily_sent', 'sent_count', 'sent'],
+      cap: ['daily_cap', 'daily_limit', 'warmup_cap', 'current_cap', 'cap', 'max_daily'],
+      bounce: ['bounce_rate', 'bounce_pct', 'bounce_rate_pct'],
+      spam: ['spam_rate', 'complaint_rate', 'spam_pct', 'complaint_pct'],
+      health: ['health_score', 'health', 'reputation_score', 'score']
+    },
+    wf: {
+      rate: ['hit_rate', 'verification_hit_rate', 'verified_rate', 'verify_rate', 'success_rate'],
+      hits: ['verified', 'hits', 'successes', 'verified_count'],
+      total: ['total', 'attempts', 'lookups', 'processed', 'enriched']
+    },
+    reply: {
+      id: ['reply_id', 'id'],
+      from: ['from_name', 'from_email', 'sender', 'from'],
+      email: ['from_email', 'email'],
+      subject: ['subject'],
+      body: ['body', 'text', 'content'],
+      cls: ['classification', 'category', 'intent', 'label'],
+      drafts: ['drafts', 'options', 'draft_options', 'suggested_replies']
+    },
+    audit: {
+      time: ['timestamp', 'created_at', 'ts', 'time', 'decided_at'],
+      decision: ['decision', 'verdict', 'decision_code', 'code', 'outcome', 'reason_code'],
+      target: ['domain', 'company_name', 'target', 'contact_email'],
+      inbox: ['assigned_inbox', 'inbox_id', 'inbox'],
+      detail: ['reason', 'detail', 'message', 'details', 'note']
+    },
+    council: {
+      regime: ['regime', 'current_regime', 'market_regime'],
+      weights: ['weights', 'angle_weights', 'angles']
+    }
+  };
+  const FALLBACK_INBOX = 'outreach@get-relay.io';
+  const WEIGHT_MIN = 0.25, WEIGHT_MAX = 1.25;
+
+  /* ------------------------------ helpers ---------------------------- */
+  const $ = (id) => document.getElementById(id);
+  const pick = (o, keys, d) => {
+    if (o && typeof o === 'object') for (const k of keys) if (o[k] !== undefined && o[k] !== null) return o[k];
+    return d;
+  };
+  const pickEntry = (o, keys) => {
+    if (o && typeof o === 'object') for (const k of keys) if (o[k] !== undefined && o[k] !== null) return [k, o[k]];
+    return [null, undefined];
+  };
+  const toNum = (v) => {
+    const n = typeof v === 'number' ? v : parseFloat(v);
+    return Number.isFinite(n) ? n : null;
+  };
+  // Rates may arrive as 0-1 fractions or 0-100 percentages.
+  const asPercent = (key, v) => {
+    const n = toNum(v);
+    if (n === null) return null;
+    if (key && /(pct|percent)/i.test(key)) return n;
+    return n <= 1 ? n * 100 : n;
+  };
+  const fmtPct = (n, digits = 1) => (n === null || n === undefined ? 'n/a' : n.toFixed(digits) + '%');
+  const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
+
+  function el(tag, cls, text, attrs) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined && text !== null) n.textContent = String(text);
+    if (attrs) for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+    return n;
+  }
+  function clear(n) { while (n.firstChild) n.removeChild(n.firstChild); }
+  function setText(id, text) { const n = $(id); if (n && n.textContent !== String(text)) n.textContent = String(text); }
+  function setClass(id, cls) { const n = $(id); if (n && n.className !== cls) n.className = cls; }
+
+  function fmtUptime(sec) {
+    const s = Math.max(0, Math.floor(toNum(sec) || 0));
+    const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+    if (d) return d + 'd ' + h + 'h';
+    if (h) return h + 'h ' + m + 'm';
+    if (m) return m + 'm ' + (s % 60) + 's';
+    return s + 's';
+  }
+  function parseTime(v) {
+    if (typeof v !== 'string' || !v) return null;
+    const iso = /(?:[zZ]|[+-]\d\d:?\d\d)$/.test(v) ? v : v + 'Z';
+    const t = Date.parse(iso);
+    return Number.isNaN(t) ? null : t;
+  }
+  function fmtClock(v) {
+    const t = parseTime(v);
+    if (t === null) return v === undefined || v === null ? '' : String(v);
+    return new Date(t).toLocaleTimeString([], { hour12: false });
+  }
+  function ageSec(v) {
+    const t = parseTime(v);
+    return t === null ? null : Math.max(0, (Date.now() - t) / 1000);
+  }
+  function shortJson(v, n = 120) {
+    let s;
+    try { s = JSON.stringify(v); } catch (_) { s = String(v); }
+    return s && s.length > n ? s.slice(0, n - 1) + '…' : (s || '');
+  }
+
+  /* ------------------------------ state ------------------------------ */
+  const S = {
+    workers: [], inboxes: [], waterfall: {}, decisions: [],
+    guard: null, replies: [], council: null, health: null,
+    drafts: {}, busy: {}
+  };
+  const lastSig = {};
+  function renderIfChanged(key, data, fn) {
+    const sig = JSON.stringify(data);
+    if (lastSig[key] === sig) return;
+    lastSig[key] = sig;
+    fn();
+  }
+
+  /* ------------------------------ toasts ----------------------------- */
+  function toast(message, kind) {
+    const tone = { ok: 'border-emerald-500/50 text-emerald-200', bad: 'border-red-500/50 text-red-200', warn: 'border-amber-500/50 text-amber-200' }[kind] || 'border-slate-600 text-slate-200';
+    const t = el('div', 'pointer-events-auto rounded-md border bg-slate-900 px-3 py-2 text-xs shadow-lg ' + tone, message);
+    $('toasts').appendChild(t);
+    setTimeout(() => t.remove(), 5500);
+  }
+  function setLastResult(label, outcome, kind) {
+    const tone = { ok: 'text-emerald-300 border-emerald-500/40', bad: 'text-red-300 border-red-500/40', warn: 'text-amber-300 border-amber-500/40' }[kind] || 'text-slate-300 border-slate-700';
+    const box = $('last-result');
+    box.className = 'mt-3 rounded border bg-slate-950/60 px-3 py-2 font-mono text-xs ' + tone;
+    box.textContent = new Date().toLocaleTimeString([], { hour12: false }) + '  ' + label + '  →  ' + outcome;
+  }
+
+  /* ------------------------------- API ------------------------------- */
+  function errText(data, status) {
+    const d = data && data.detail;
+    if (typeof d === 'string') return d;
+    if (Array.isArray(d)) return d.map((x) => (x && x.msg) || shortJson(x, 80)).join('; ');
+    return 'HTTP ' + status;
+  }
+  async function api(path, opts) {
+    opts = opts || {};
+    const init = { method: opts.method || 'GET', headers: {} };
+    if (opts.body !== undefined) {
+      init.headers['Content-Type'] = 'application/json';
+      init.body = JSON.stringify(opts.body);
+    }
+    let res;
+    try { res = await fetch(path, init); }
+    catch (e) { return { ok: false, status: 0, data: null, error: 'Network error: ' + e.message }; }
+    let data = null;
+    try { data = await res.json(); } catch (_) { /* empty body */ }
+    if (!res.ok) return { ok: false, status: res.status, data, error: errText(data, res.status) };
+    return { ok: true, status: res.status, data };
+  }
+
+  /* ------------------------------ classify --------------------------- */
+  function inboxState(status) {
+    const u = String(status || '').toUpperCase();
+    if (u.includes('ISOLATED') || u.includes('TRIPPED')) return 'bad';
+    if (u.includes('WARM')) return 'warm';
+    if (u.includes('HEALTHY')) return 'ok';
+    return 'warn';
+  }
+  function decisionTone(code) {
+    const u = String(code || '').toUpperCase();
+    if (/(BLOCK|REJECT|TRAP|DNC|TRIP|COOLDOWN|DENIED|FAIL|UNVERIFIED|ISOLAT|PAUSE|LIMIT)/.test(u)) return 'bad';
+    if (/(APPROVED|ALLOW|PASS|SENT|DISPATCH|OK)/.test(u)) return 'ok';
+    return 'warn';
+  }
+  const TONE_TEXT = { ok: 'text-emerald-400', bad: 'text-red-400', warn: 'text-amber-400', warm: 'text-sky-400' };
+  const TONE_BADGE = {
+    ok: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300',
+    bad: 'border-red-500/40 bg-red-500/10 text-red-300',
+    warn: 'border-amber-500/40 bg-amber-500/10 text-amber-300',
+    warm: 'border-sky-500/40 bg-sky-500/10 text-sky-300'
+  };
+
+  /* ------------------------------ council ---------------------------- */
+  function normWeights(v) {
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+    const out = [];
+    for (const [k, x] of Object.entries(v)) {
+      const n = toNum(x && typeof x === 'object' ? x.weight : x);
+      if (n === null) return null;
+      out.push([k, n]);
+    }
+    return out.length ? out : null;
+  }
+  function findWeights(o, depth) {
+    depth = depth || 0;
+    if (!o || typeof o !== 'object' || Array.isArray(o) || depth > 2) return null;
+    for (const k of F.council.weights) { const w = normWeights(o[k]); if (w) return w; }
+    for (const v of Object.values(o)) { const w = findWeights(v, depth + 1); if (w) return w; }
+    return null;
+  }
+  function findRegime(o, depth) {
+    depth = depth || 0;
+    if (!o || typeof o !== 'object' || Array.isArray(o) || depth > 2) return null;
+    const v = pick(o, F.council.regime);
+    if (typeof v === 'string' && v) return v;
+    for (const x of Object.values(o)) { const r = findRegime(x, depth + 1); if (r) return r; }
+    return null;
+  }
+
+  /* ------------------------------ render: KPIs ----------------------- */
+  function renderKpis() {
+    const inboxes = S.inboxes;
+    const healthy = inboxes.filter((n) => { const s = inboxState(pick(n, F.inbox.status)); return s === 'ok' || s === 'warm'; }).length;
+    setText('kpi-pool-value', inboxes.length ? healthy + ' / ' + inboxes.length : '—');
+    const poolOk = inboxes.length && healthy === inboxes.length;
+    setClass('kpi-pool-value', 'tabular text-3xl font-semibold ' + (!inboxes.length ? 'text-slate-100' : healthy === 0 ? 'text-red-400' : poolOk ? 'text-emerald-400' : 'text-amber-400'));
+    let sent = 0, cap = 0, haveSent = false, haveCap = false;
+    for (const n of inboxes) {
+      const s = toNum(pick(n, F.inbox.sent)), c = toNum(pick(n, F.inbox.cap));
+      if (s !== null) { sent += s; haveSent = true; }
+      if (c !== null) { cap += c; haveCap = true; }
+    }
+    const bar = $('kpi-pool-bar');
+    bar.style.width = (inboxes.length ? Math.round((healthy / inboxes.length) * 100) : 0) + '%';
+    bar.className = 'h-full rounded transition-all ' + (healthy === 0 ? 'bg-red-500' : poolOk ? 'bg-emerald-500' : 'bg-amber-500');
+    let sub = 'daily sends vs warmup cap: ';
+    if (haveSent && haveCap) sub += sent + ' / ' + cap;
+    else if (haveSent) sub += sent + ' sent';
+    else sub += 'n/a';
+    const s60 = S.guard && toNum(S.guard.sends_last_60s);
+    if (s60 !== null && s60 !== undefined) sub += '  ·  ' + s60 + ' in last 60s';
+    setText('kpi-pool-sub', sub);
+
+    // Waterfall hit rate
+    const wf = S.waterfall || {};
+    let rate = null, [rk, rv] = pickEntry(wf, F.wf.rate);
+    if (rv !== undefined) rate = asPercent(rk, rv);
+    else {
+      const h = toNum(pick(wf, F.wf.hits)), t = toNum(pick(wf, F.wf.total));
+      if (h !== null && t) rate = (h / t) * 100;
+    }
+    setText('kpi-wf-value', rate === null ? '—' : fmtPct(rate));
+    $('kpi-wf-bar').style.width = (rate === null ? 0 : clamp(rate, 0, 100)) + '%';
+    const wfBits = Object.entries(wf).filter(([, v]) => typeof v === 'number').slice(0, 4).map(([k, v]) => k + ' ' + (Number.isInteger(v) ? v : v.toFixed(2)));
+    setText('kpi-wf-sub', wfBits.length ? wfBits.join('  ·  ') : 'waiting for enrichment stats');
+
+    // Firewall
+    const g = S.guard;
+    let fw = '—', tone = 'text-slate-100', fwSub = 'waiting for guardrail status', border = 'border-slate-800';
+    if (g) {
+      const paused = !!(g.config && g.config.global_pause);
+      const br = g.active_breakers;
+      const nBreakers = Array.isArray(br) ? br.length : (br && typeof br === 'object' ? Object.keys(br).length : (br ? 1 : 0));
+      if (paused) { fw = 'GLOBAL PAUSE'; tone = 'text-amber-400'; border = 'border-amber-500/40'; }
+      else if (nBreakers > 0) { fw = 'CIRCUIT TRIPPED'; tone = 'text-red-400'; border = 'border-red-500/50'; }
+      else { fw = 'ACTIVE'; tone = 'text-emerald-400'; border = 'border-emerald-500/30'; }
+      const bits = [];
+      if (nBreakers > 0) bits.push(nBreakers + ' breaker' + (nBreakers > 1 ? 's' : '') + ' open');
+      bits.push((toNum(g.dnc_blocks) || 0) + ' DNC blocks');
+      bits.push((toNum(g.domains_in_cooldown) || 0) + ' in cooldown');
+      if (Array.isArray(g.paused_workers) && g.paused_workers.length) bits.push('paused: ' + g.paused_workers.join(', '));
+      fwSub = bits.join('  ·  ');
+    }
+    setText('kpi-fw-value', fw);
+    setClass('kpi-fw-value', 'text-3xl font-semibold ' + tone);
+    setClass('kpi-fw-card', 'rounded-lg border bg-slate-900/70 p-4 ' + border);
+    setText('kpi-fw-sub', fwSub);
+
+    // Co-pilot + council
+    setText('kpi-ai-value', S.replies.length);
+    setClass('kpi-ai-value', 'tabular text-3xl font-semibold ' + (S.replies.length ? 'text-sky-400' : 'text-slate-100'));
+    const regime = S.council ? findRegime(S.council) : null;
+    setText('kpi-ai-sub', 'council regime: ' + (regime || '—'));
+
+    // Pause button label
+    const paused = !!(g && g.config && g.config.global_pause);
+    const pb = $('btn-pause');
+    if (pb && !S.busy['toggle-pause']) pb.textContent = paused ? 'Resume (Global Pause active)' : 'Global Pause';
+  }
+
+  /* ------------------------------ render: inboxes -------------------- */
+  function dnsBadge(label, ok) {
+    const cls = ok === true ? TONE_BADGE.ok : ok === false ? TONE_BADGE.bad : 'border-slate-700 bg-slate-800 text-slate-400';
+    return el('span', 'rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold ' + cls, label + ' ' + (ok === true ? '✓' : ok === false ? '✗' : '?'));
+  }
+  function statTile(label, value, tone) {
+    const t = el('div', 'rounded bg-slate-950/60 px-2 py-1.5');
+    t.appendChild(el('div', 'text-[10px] uppercase tracking-wider text-slate-500', label));
+    t.appendChild(el('div', 'tabular text-sm font-semibold ' + (tone || 'text-slate-200'), value));
+    return t;
+  }
+  function renderInboxes() {
+    const grid = $('inbox-grid');
+    clear(grid);
+    setText('inbox-count', S.inboxes.length + ' inbox' + (S.inboxes.length === 1 ? '' : 'es'));
+    if (!S.inboxes.length) { grid.appendChild(el('div', 'text-xs text-slate-500', 'No inboxes reported yet.')); return; }
+    S.inboxes.forEach((n, i) => {
+      const id = String(pick(n, F.inbox.id, 'inbox-' + (i + 1)));
+      const status = String(pick(n, F.inbox.status, 'UNKNOWN'));
+      const state = inboxState(status);
+      const dns = { spf: n.spf_ok, dkim: n.dkim_ok, dmarc: n.dmarc_ok };
+      const dnsBroken = Object.values(dns).some((v) => v === false);
+      const border = state === 'bad' ? 'border-red-500/50 bg-red-500/5' : state === 'warn' ? 'border-amber-500/40' : 'border-slate-800';
+      const card = el('div', 'rounded-md border p-3 ' + border);
+
+      const head = el('div', 'flex items-start justify-between gap-2');
+      const title = el('div', 'min-w-0');
+      title.appendChild(el('div', 'text-[10px] uppercase tracking-wider text-slate-500', 'Inbox #' + (i + 1)));
+      title.appendChild(el('div', 'truncate font-mono text-sm text-slate-100', id, { title: id }));
+      head.appendChild(title);
+      head.appendChild(el('span', 'shrink-0 rounded border px-2 py-0.5 text-[10px] font-semibold ' + TONE_BADGE[state], status.replace(/_/g, ' ').toUpperCase()));
+      card.appendChild(head);
+
+      const badges = el('div', 'mt-2 flex flex-wrap gap-1.5');
+      badges.appendChild(dnsBadge('SPF', dns.spf));
+      badges.appendChild(dnsBadge('DKIM', dns.dkim));
+      badges.appendChild(dnsBadge('DMARC', dns.dmarc));
+      card.appendChild(badges);
+
+      const sent = toNum(pick(n, F.inbox.sent)), cap = toNum(pick(n, F.inbox.cap));
+      const barWrap = el('div', 'mt-3');
+      const barHead = el('div', 'mb-1 flex justify-between text-[10px] text-slate-500');
+      barHead.appendChild(el('span', '', 'sent / cap'));
+      barHead.appendChild(el('span', 'tabular text-slate-300', (sent === null ? 'n/a' : sent) + ' / ' + (cap === null ? 'n/a' : cap)));
+      barWrap.appendChild(barHead);
+      const track = el('div', 'h-1.5 overflow-hidden rounded bg-slate-800');
+      const used = sent !== null && cap ? clamp((sent / cap) * 100, 0, 100) : 0;
+      const fill = el('div', 'h-full rounded ' + (used >= 90 ? 'bg-red-500' : used >= 70 ? 'bg-amber-500' : 'bg-emerald-500'));
+      fill.style.width = used + '%';
+      track.appendChild(fill);
+      barWrap.appendChild(track);
+      card.appendChild(barWrap);
+
+      let [bk, bv] = pickEntry(n, F.inbox.bounce);
+      let bounce = bv === undefined ? null : asPercent(bk, bv);
+      if (bounce === null) {
+        const b = toNum(pick(n, ['bounce_count', 'bounces'])), s = toNum(pick(n, ['sent_total', 'total_sent', 'sent_count', 'sent']));
+        if (b !== null && s) bounce = (b / s) * 100;
+      }
+      const [sk, sv] = pickEntry(n, F.inbox.spam);
+      const spam = sv === undefined ? null : asPercent(sk, sv);
+      const [hk, hv] = pickEntry(n, F.inbox.health);
+      let health = toNum(hv);
+      if (health !== null && health <= 1 && !/(100|pct)/.test(hk || '')) health *= 100;
+      const tiles = el('div', 'mt-3 grid grid-cols-3 gap-2');
+      tiles.appendChild(statTile('Bounce', fmtPct(bounce, 2), bounce !== null && bounce >= 5 ? 'text-red-400' : bounce !== null && bounce >= 2 ? 'text-amber-400' : 'text-slate-200'));
+      tiles.appendChild(statTile('Spam', fmtPct(spam, 2), spam !== null && spam >= 0.3 ? 'text-red-400' : 'text-slate-200'));
+      tiles.appendChild(statTile('Health', health === null ? 'n/a' : Math.round(health), health !== null && health < 50 ? 'text-red-400' : health !== null && health < 75 ? 'text-amber-400' : 'text-emerald-400'));
+      card.appendChild(tiles);
+
+      if (state === 'bad' || dnsBroken) {
+        const row = el('div', 'mt-3 flex items-center justify-between gap-2');
+        row.appendChild(el('span', 'text-[11px] text-red-300', state === 'bad' ? 'Isolated: traffic is shifting to healthy inboxes' : 'DNS record failing'));
+        const btn = el('button', 'rounded border border-emerald-500/40 bg-emerald-500/10 px-2 py-1 text-[11px] font-medium text-emerald-300 hover:bg-emerald-500/20', 'Repair DNS');
+        btn.addEventListener('click', () => repairInbox(id, btn));
+        row.appendChild(btn);
+        card.appendChild(row);
+      }
+      grid.appendChild(card);
+    });
+  }
+
+  /* ------------------------------ render: replies -------------------- */
+  function draftText(x) {
+    if (typeof x === 'string') return x;
+    return String(pick(x, ['body', 'text', 'content', 'draft'], ''));
+  }
+  function extractDrafts(r) {
+    const d = pick(r, F.reply.drafts);
+    if (Array.isArray(d) && d.length) return d.map(draftText);
+    const out = [];
+    for (const k of Object.keys(r || {}).sort()) {
+      if (/^(draft|option)[_ ]?[a-z0-9]+$/i.test(k) && (typeof r[k] === 'string' || (r[k] && typeof r[k] === 'object'))) out.push(draftText(r[k]));
+    }
+    return out;
+  }
+  function replyId(r) { const v = pick(r, F.reply.id); return v === undefined ? null : String(v); }
+
+  function renderReplies() {
+    const list = $('reply-list');
+    clear(list);
+    setText('reply-count', S.replies.length + ' pending');
+    if (!S.replies.length) { list.appendChild(el('div', 'text-xs text-slate-500', 'No replies awaiting approval. Try "Simulate Hot Prospect Reply".')); return; }
+    for (const r of S.replies) {
+      const id = replyId(r);
+      const card = el('div', 'rounded-md border border-sky-500/30 bg-sky-500/5 p-3');
+      const head = el('div', 'flex items-start justify-between gap-2');
+      const who = el('div', 'min-w-0');
+      who.appendChild(el('div', 'truncate text-sm font-medium text-slate-100', String(pick(r, F.reply.from, 'Unknown sender'))));
+      const email = pick(r, F.reply.email);
+      if (email) who.appendChild(el('div', 'truncate font-mono text-[11px] text-slate-500', String(email)));
+      head.appendChild(who);
+      const cls = pick(r, F.reply.cls);
+      if (cls) head.appendChild(el('span', 'shrink-0 rounded border px-2 py-0.5 text-[10px] font-semibold ' + (/(HOT|INTEREST|MEETING|POSITIVE)/i.test(String(cls)) ? TONE_BADGE.ok : TONE_BADGE.warn), String(cls).replace(/_/g, ' ').toUpperCase()));
+      card.appendChild(head);
+      const subj = pick(r, F.reply.subject);
+      if (subj) card.appendChild(el('div', 'mt-1 text-xs text-slate-400', String(subj)));
+      const body = String(pick(r, F.reply.body, ''));
+      if (body) card.appendChild(el('div', 'reply-body mt-2 max-h-24 overflow-y-auto rounded bg-slate-950/60 p-2 text-xs text-slate-300', body));
+
+      const drafts = extractDrafts(r).length ? extractDrafts(r) : (id && S.drafts[id]) || [];
+      for (let i = 0; i < 2; i++) {
+        const box = el('div', 'mt-2 rounded border border-slate-800 bg-slate-950/60 p-2');
+        box.appendChild(el('div', 'text-[10px] font-semibold uppercase tracking-wider text-slate-500', 'Draft option ' + (i + 1)));
+        box.appendChild(el('div', 'reply-body mt-1 max-h-24 overflow-y-auto text-xs text-slate-300', drafts[i] !== undefined ? drafts[i] : (id && S.drafts[id] === null ? 'Loading draft…' : 'No draft text available.')));
+        const btn = el('button', 'mt-2 w-full rounded border border-emerald-500/40 bg-emerald-500/10 px-2 py-1.5 text-xs font-medium text-emerald-300 hover:bg-emerald-500/20', 'Approve Option ' + (i + 1));
+        btn.addEventListener('click', () => decideReply(id, 'approve', i + 1, btn));
+        box.appendChild(btn);
+        card.appendChild(box);
+      }
+      const rej = el('button', 'mt-2 w-full rounded border border-slate-700 bg-slate-800/60 px-2 py-1 text-[11px] text-slate-300 hover:bg-slate-800', 'Reject both drafts');
+      rej.addEventListener('click', () => decideReply(id, 'reject', 0, rej));
+      card.appendChild(rej);
+      list.appendChild(card);
+      if (id && !extractDrafts(r).length && S.drafts[id] === undefined) loadDrafts(id);
+    }
+  }
+  async function loadDrafts(id) {
+    S.drafts[id] = null; // mark in flight
+    const res = await api('/api/v1/replies/' + encodeURIComponent(id));
+    const found = res.ok ? extractDrafts(res.data) : [];
+    S.drafts[id] = found;
+    lastSig.replies = null;
+    renderReplies();
+  }
+
+  /* ------------------------------ render: workers / council / audit -- */
+  function renderWorkers() {
+    const box = $('worker-list');
+    clear(box);
+    if (!S.workers.length) { box.appendChild(el('div', 'p-4 text-xs text-slate-500', 'No workers reported.')); return; }
+    for (const w of S.workers) {
+      const status = String(pick(w, ['status'], 'UNKNOWN'));
+      const u = status.toUpperCase();
+      const tone = u === 'RUNNING' ? 'ok' : u === 'PAUSED' ? 'warn' : u === 'DEGRADED' ? 'warn' : u === 'STOPPED' ? 'bad' : 'warm';
+      const age = ageSec(w.last_heartbeat_utc);
+      const stale = age !== null && age > 10;
+      const row = el('div', 'flex items-center justify-between gap-3 px-4 py-2.5');
+      const left = el('div', 'min-w-0');
+      left.appendChild(el('div', 'truncate font-mono text-xs text-slate-200', String(pick(w, ['worker_name', 'name'], 'worker'))));
+      left.appendChild(el('div', 'tabular text-[10px] text-slate-500',
+        'up ' + fmtUptime(w.uptime_sec) + '  ·  ' + (toNum(w.processed_count) || 0) + ' done  ·  ' + (toNum(w.error_count) || 0) + ' err' +
+        (age !== null ? '  ·  beat ' + Math.round(age) + 's ago' : '')));
+      row.appendChild(left);
+      row.appendChild(el('span', 'shrink-0 rounded border px-2 py-0.5 text-[10px] font-semibold ' + TONE_BADGE[stale ? 'bad' : tone], stale ? 'STALE' : u));
+      box.appendChild(row);
+    }
+  }
+
+  function renderCouncil() {
+    const box = $('council-list');
+    clear(box);
+    const weights = S.council ? findWeights(S.council) : null;
+    const regime = S.council ? findRegime(S.council) : null;
+    if (regime) box.appendChild(el('div', 'text-xs text-slate-400', 'Regime: ' + regime));
+    if (!weights) { box.appendChild(el('div', 'text-xs text-slate-500', 'No angle weights yet. Run the council audit.')); return; }
+    const neutral = ((1 - WEIGHT_MIN) / (WEIGHT_MAX - WEIGHT_MIN)) * 100;
+    for (const [angle, w] of weights) {
+      const row = el('div');
+      const head = el('div', 'mb-1 flex justify-between text-xs');
+      head.appendChild(el('span', 'font-mono text-slate-300', angle));
+      head.appendChild(el('span', 'tabular font-semibold ' + (w > 1.0001 ? 'text-emerald-400' : w < 0.9999 ? 'text-amber-400' : 'text-slate-300'), w.toFixed(2) + 'x'));
+      row.appendChild(head);
+      const track = el('div', 'relative h-2 overflow-hidden rounded bg-slate-800');
+      const fill = el('div', 'h-full rounded ' + (w >= 1 ? 'bg-emerald-500' : 'bg-amber-500'));
+      fill.style.width = clamp(((w - WEIGHT_MIN) / (WEIGHT_MAX - WEIGHT_MIN)) * 100, 0, 100) + '%';
+      track.appendChild(fill);
+      const tick = el('div', 'absolute top-0 h-full w-px bg-slate-300/60');
+      tick.style.left = neutral + '%';
+      track.appendChild(tick);
+      row.appendChild(track);
+      box.appendChild(row);
+    }
+  }
+
+  function renderAudit() {
+    const body = $('audit-body');
+    clear(body);
+    if (!S.decisions.length) {
+      const tr = el('tr'); tr.appendChild(el('td', 'px-4 py-4 text-slate-500', 'No audit entries yet.', { colspan: '5' })); body.appendChild(tr); return;
+    }
+    for (const d of S.decisions) {
+      const code = pick(d, F.audit.decision);
+      const tone = decisionTone(code);
+      const detail = pick(d, F.audit.detail);
+      const known = [F.audit.time, F.audit.decision, F.audit.target, F.audit.inbox, F.audit.detail].some((keys) => pick(d, keys) !== undefined);
+      const tr = el('tr', tone === 'bad' ? 'bg-red-500/5' : '');
+      tr.appendChild(el('td', 'whitespace-nowrap px-4 py-2 text-slate-500', fmtClock(pick(d, F.audit.time))));
+      tr.appendChild(el('td', 'whitespace-nowrap px-4 py-2 font-semibold ' + TONE_TEXT[tone], code === undefined ? '—' : String(code)));
+      tr.appendChild(el('td', 'px-4 py-2 text-slate-300', String(pick(d, F.audit.target, ''))));
+      tr.appendChild(el('td', 'px-4 py-2 text-slate-500', String(pick(d, F.audit.inbox, ''))));
+      tr.appendChild(el('td', 'px-4 py-2 text-slate-400', known ? (detail === undefined ? '' : String(detail)) : shortJson(d)));
+      body.appendChild(tr);
+    }
+  }
+
+  function renderHeader() {
+    const h = S.health;
+    if (h) {
+      const ok = h.status === 'ok';
+      setText('health-chip', 'engine: ' + String(h.status || 'unknown') + '  ·  ' + (h.active_workers !== undefined ? h.active_workers + ' workers' : ''));
+      setClass('health-chip', 'rounded border px-2 py-1 font-mono ' + (ok ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300' : 'border-amber-500/40 bg-amber-500/10 text-amber-300'));
+      setText('uptime-chip', 'uptime ' + fmtUptime(h.uptime_sec));
+    } else {
+      setText('health-chip', 'engine: unreachable');
+      setClass('health-chip', 'rounded border border-red-500/40 bg-red-500/10 px-2 py-1 font-mono text-red-300');
+    }
+  }
+
+  function renderAll() {
+    renderIfChanged('workers', S.workers, renderWorkers);
+    renderIfChanged('inboxes', S.inboxes, renderInboxes);
+    renderIfChanged('audit', S.decisions, renderAudit);
+    renderIfChanged('council', S.council, renderCouncil);
+    renderIfChanged('replies', S.replies, renderReplies);
+    renderKpis();
+    renderHeader();
+  }
+
+  /* ------------------------------ data intake ------------------------ */
+  const asList = (v) => (Array.isArray(v) ? v : []);
+  function applyTelemetry(t) {
+    if (!t || typeof t !== 'object') return;
+    if (t.workers) S.workers = asList(t.workers);
+    if (t.inboxes) S.inboxes = asList(t.inboxes);
+    if (t.waterfall) S.waterfall = t.waterfall;
+    if (t.decisions) S.decisions = asList(t.decisions);
+    renderAll();
+  }
+
+  let slowBusy = false;
+  async function pollSlow() {
+    if (slowBusy) return;
+    slowBusy = true;
+    try {
+      const [g, r, c, h] = await Promise.all([
+        api('/api/v1/guardrails/status'), api('/api/v1/replies/pending?limit=50'),
+        api('/api/v1/council/weights'), api('/health')
+      ]);
+      if (g.ok) S.guard = g.data;
+      if (r.ok) S.replies = asList(r.data);
+      if (c.ok) S.council = c.data;
+      S.health = h.ok ? h.data : null;
+      renderAll();
+    } finally { slowBusy = false; }
+  }
+
+  let fastBusy = false;
+  async function pollFast() {
+    if (fastBusy) return;
+    fastBusy = true;
+    try {
+      const [w, i, f, a] = await Promise.all([
+        api('/api/v1/workers'), api('/api/v1/inboxes'),
+        api('/api/v1/waterfall/stats'), api('/api/v1/audit?limit=20')
+      ]);
+      if (w.ok) S.workers = asList(w.data);
+      if (i.ok) S.inboxes = asList(i.data);
+      if (f.ok) S.waterfall = f.data || {};
+      if (a.ok) S.decisions = asList(a.data);
+      renderAll();
+    } finally { fastBusy = false; }
+  }
+
+  /* ------------------------------ websocket -------------------------- */
+  let ws = null, wsLive = false, reconnectTimer = null, backoff = 1000, lastMsg = 0;
+  function setLive(on) {
+    wsLive = on;
+    setText('live-text', on ? 'LIVE' : 'RECONNECTING');
+    setClass('live-pill', 'inline-flex items-center gap-2 rounded-full border px-3 py-1 font-semibold tracking-wide ' +
+      (on ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300' : 'border-amber-500/40 bg-amber-500/10 text-amber-300'));
+    setClass('live-dot', 'h-2 w-2 animate-pulse rounded-full ' + (on ? 'bg-emerald-400' : 'bg-amber-400'));
+  }
+  function scheduleReconnect() {
+    if (reconnectTimer) return;
+    reconnectTimer = setTimeout(() => { reconnectTimer = null; connect(); }, backoff);
+    backoff = Math.min(backoff * 2, 8000);
+  }
+  function connect() {
+    if (typeof WebSocket === 'undefined') { setLive(false); return; }
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    try { ws = new WebSocket(proto + '://' + location.host + '/ws/telemetry'); }
+    catch (_) { setLive(false); scheduleReconnect(); return; }
+    ws.onopen = () => { backoff = 1000; lastMsg = Date.now(); };
+    ws.onmessage = (ev) => {
+      lastMsg = Date.now();
+      if (!wsLive) setLive(true);
+      try { applyTelemetry(JSON.parse(ev.data)); } catch (_) { /* ignore malformed frame */ }
+    };
+    const down = () => { setLive(false); scheduleReconnect(); };
+    ws.onclose = down;
+    ws.onerror = () => { try { ws.close(); } catch (_) { /* already closed */ } };
+  }
+  // A silent socket is treated as down so the pill never lies.
+  setInterval(() => {
+    if (wsLive && Date.now() - lastMsg > 6000) { setLive(false); try { ws.close(); } catch (_) { /* noop */ } }
+  }, 2000);
+  // REST fallback while the socket is down.
+  setInterval(() => { if (!wsLive) pollFast(); }, 2000);
+  setInterval(pollSlow, 2000);
+
+  /* ------------------------------ actions ---------------------------- */
+  async function withBusy(key, btn, fn) {
+    if (S.busy[key]) return;
+    S.busy[key] = true;
+    if (btn) btn.disabled = true;
+    try { await fn(); } finally { S.busy[key] = false; if (btn) btn.disabled = false; }
+  }
+  const rand = () => Math.random().toString(36).slice(2, 8);
+
+  function reportVerdict(label, res) {
+    if (!res.ok) { toast(label + ' failed: ' + res.error, 'bad'); setLastResult(label, 'ERROR ' + res.error, 'bad'); return; }
+    const v = (res.data && res.data.verdict) || {};
+    const approved = v.approved === true;
+    const code = pick(v, ['decision', 'reason', 'decision_code', 'code', 'rule', 'blocked_by', 'status']);
+    const inbox = pick(v, ['assigned_inbox']);
+    const detail = pick(v, ['detail', 'message', 'reason_detail']);
+    let outcome;
+    if (approved) outcome = 'APPROVED' + (inbox ? ' → routed via ' + inbox : '') + (code && !/^approved$/i.test(String(code)) ? ' (' + code + ')' : '');
+    else outcome = 'BLOCKED ' + (code !== undefined ? String(code) : shortJson(v)) + (detail ? ' — ' + detail : '');
+    toast(label + ': ' + outcome, approved ? 'ok' : 'bad');
+    setLastResult(label, outcome, approved ? 'ok' : 'bad');
+    pollSlow();
+  }
+
+  async function injectSpam() {
+    const res = await api('/api/v1/events/inject', { method: 'POST', body: {
+      company_name: 'Competitor IO', domain: 'competitor.io', contact_name: 'Info Desk',
+      contact_email: 'info@competitor.io', role_title: 'Info Desk',
+      trigger_detail: 'Chaos demo: DNC domain / role-account spam trap', angle_tag: 'chaos-demo'
+    } });
+    reportVerdict('Spam-trap / DNC lead', res);
+  }
+  async function injectFunding() {
+    const tag = rand();
+    const res = await api('/api/v1/events/inject', { method: 'POST', body: {
+      company_name: 'Summit Forge ' + tag.toUpperCase(), domain: 'summit-forge-' + tag + '.example',
+      contact_name: 'Jordan Hayes', role_title: 'VP of Sales',
+      trigger_detail: 'Closed a $30M Series B', angle_tag: 'post-raise', intent_score: 94, signal_age_hours: 1.5
+    } });
+    reportVerdict('High-intent funding lead', res);
+  }
+  const HOT_REPLIES = [
+    { n: 'Morgan Reeves', b: 'This is timely, we just closed our Series B and are rebuilding outbound. Can we do 20 minutes Thursday? Send over a calendar link.' },
+    { n: 'Avery Lowry', b: 'Interested. We are replacing our current sequencer this quarter. Who on your side should I speak to, and are you free next Tuesday?' },
+    { n: 'Quinn Mercer', b: 'Yes, let us talk. Our deliverability has been rough. Please book something for early next week and include pricing.' }
+  ];
+  async function simulateReply() {
+    const pickd = HOT_REPLIES[Math.floor(Math.random() * HOT_REPLIES.length)];
+    const tag = rand();
+    const res = await api('/api/v1/replies/ingest', { method: 'POST', body: {
+      from_email: pickd.n.toLowerCase().replace(/\s+/g, '.') + '@prospect-' + tag + '.example',
+      from_name: pickd.n, subject: 'Re: Congrats on the raise', body: pickd.b, process: true
+    } });
+    if (!res.ok) { toast('Reply ingest failed: ' + res.error, 'bad'); setLastResult('Hot prospect reply', 'ERROR ' + res.error, 'bad'); return; }
+    const mode = res.data && res.data.ai_mode ? ' (AI mode: ' + res.data.ai_mode + ')' : '';
+    toast('Reply ingested' + mode + '. Review drafts in the Co-Pilot panel.', 'ok');
+    setLastResult('Hot prospect reply', 'INGESTED' + mode, 'ok');
+    pollSlow();
+  }
+  function firstInboxId() {
+    const n = S.inboxes[0];
+    return n ? String(pick(n, F.inbox.id, FALLBACK_INBOX)) : FALLBACK_INBOX;
+  }
+  async function breakDmarc() {
+    const id = firstInboxId();
+    const res = await api('/api/v1/control/break-dns/' + encodeURIComponent(id) + '?record=dmarc', { method: 'POST' });
+    if (!res.ok) { toast('Break DMARC failed: ' + res.error, 'bad'); setLastResult('Break DMARC on ' + id, 'ERROR ' + res.error, 'bad'); return; }
+    if (res.data && Array.isArray(res.data.inboxes)) S.inboxes = res.data.inboxes;
+    toast('DMARC broken on ' + id + '. The watchdog will isolate it.', 'warn');
+    setLastResult('Break DMARC on ' + id, 'DMARC FAILING, awaiting isolation', 'warn');
+    renderAll();
+  }
+  async function repairInbox(id, btn) {
+    await withBusy('repair:' + id, btn, async () => {
+      const res = await api('/api/v1/control/resume', { method: 'POST', body: { repair_inbox_id: id } });
+      if (!res.ok) { toast('Repair failed: ' + res.error, 'bad'); return; }
+      toast('SPF/DKIM/DMARC restored on ' + id, 'ok');
+      setLastResult('Repair ' + id, 'DNS RESTORED', 'ok');
+      pollFast(); pollSlow();
+    });
+  }
+  async function runCouncil() {
+    const res = await api('/api/v1/council/run', { method: 'POST', body: {} });
+    if (!res.ok) { toast('Council run failed: ' + res.error, 'bad'); setLastResult('AI Council audit', 'ERROR ' + res.error, 'bad'); return; }
+    const status = pick(res.data, ['status'], 'DONE');
+    const note = pick(res.data, ['reason', 'message', 'regime']);
+    const outcome = String(status) + (note ? ' (' + note + ')' : '');
+    toast('AI Council: ' + outcome, /SKIP/i.test(String(status)) ? 'warn' : 'ok');
+    setLastResult('AI Council audit', outcome, /SKIP/i.test(String(status)) ? 'warn' : 'ok');
+    pollSlow();
+  }
+  async function togglePause() {
+    const paused = !!(S.guard && S.guard.config && S.guard.config.global_pause);
+    const res = await api(paused ? '/api/v1/control/resume' : '/api/v1/control/pause', { method: 'POST', body: {} });
+    if (!res.ok) { toast('Pause toggle failed: ' + res.error, 'bad'); return; }
+    S.guard = res.data;
+    toast(paused ? 'Engine resumed.' : 'Global pause engaged. Compliance-critical workers keep running.', paused ? 'ok' : 'warn');
+    setLastResult(paused ? 'Resume' : 'Global pause', paused ? 'RUNNING' : 'PAUSED', paused ? 'ok' : 'warn');
+    renderAll();
+  }
+  async function decideReply(id, verb, option, btn) {
+    if (!id) { toast('Reply has no id', 'bad'); return; }
+    await withBusy('reply:' + id, btn, async () => {
+      const body = verb === 'approve' ? { option, decided_by: 'mission-control' } : { reason: 'Rejected from Mission Control', decided_by: 'mission-control' };
+      const res = await api('/api/v1/replies/' + encodeURIComponent(id) + '/' + verb, { method: 'POST', body });
+      if (!res.ok) { toast(verb + ' failed: ' + res.error, 'bad'); return; }
+      toast(verb === 'approve' ? 'Approved option ' + option + '.' : 'Reply rejected.', verb === 'approve' ? 'ok' : 'warn');
+      setLastResult('Reply ' + id.slice(0, 8), verb === 'approve' ? 'APPROVED option ' + option : 'REJECTED', verb === 'approve' ? 'ok' : 'warn');
+      delete S.drafts[id];
+      pollSlow();
+    });
+  }
+
+  const ACTIONS = {
+    'inject-spam': injectSpam, 'inject-funding': injectFunding, 'reply-hot': simulateReply,
+    'break-dmarc': breakDmarc, 'council-run': runCouncil, 'toggle-pause': togglePause
+  };
+  document.querySelectorAll('[data-action]').forEach((btn) => {
+    const fn = ACTIONS[btn.getAttribute('data-action')];
+    if (fn) btn.addEventListener('click', () => withBusy(btn.getAttribute('data-action'), btn, fn));
+  });
+
+  /* ------------------------------ boot ------------------------------- */
+  setLive(false);
+  connect();
+  pollFast();
+  pollSlow();
+})();
+</script>
+</body>
+</html>
